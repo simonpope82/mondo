@@ -42,3 +42,4 @@ module.exports = { TEMPLATES, col, grp, subCols, cid, C };
 Object.assign(TEMPLATES, require('./templates-kk'));
 Object.assign(TEMPLATES, require('./templates-more'));
 Object.assign(TEMPLATES, require('./templates-dekk'));
+Object.assign(TEMPLATES, require('./templates-kopp'));

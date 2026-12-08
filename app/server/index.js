@@ -97,7 +97,7 @@ const app = express();
 app.set('trust proxy', process.env.TRUST_PROXY ? (isNaN(process.env.TRUST_PROXY) ? process.env.TRUST_PROXY : Number(process.env.TRUST_PROXY)) : 'loopback');
 app.disable('x-powered-by');
 app.use((req, res, next) => { res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'same-origin'); res.setHeader('X-Frame-Options', 'DENY'); next(); });
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '5mb', verify: (req, _res, buf) => { req.rawBody = Buffer.from(buf); } }));
 app.use(A.middleware);
 A.routes(app);
 require('./reset').setup(db).routes(app, (req, res, next) => (req.user?.role === 'admin' ? next() : res.status(403).json({ error: 'admin only' })));
@@ -347,6 +347,8 @@ ASSETS.routes(app, wrap);
 // Dekkhotell: public booking page, invoices (PDF / e-mail drafts), payment links (Stripe/Vipps – inactive without keys)
 const DEKK = require('./dekk').setup(db, { me, now, notify, insertItem, getBoard, itemRow, log, touch, runAutomations: (...a) => runAutomations(...a), DATA_DIR, ASSETS, push: (p, x) => PUSH.send(p, x), pushKey: () => PUSH.publicKey });
 DEKK.routes(app, wrap);
+const ORDERS = require('./orders').setup(db, { createBoard, insertItem, getBoard, log, touch, now, cid, DATA_DIR });
+ORDERS.routes(app);
 
 app.get('/api/health', (req, res) => { try { db.prepare('select 1').get(); res.json({ ok: true }); } catch (e) { res.status(500).json({ ok: false }); } });
 
@@ -359,6 +361,7 @@ if (process.env.SEED_DEMO !== '0') {
   db.transaction(() => require('./seed-dekk')(db, { createBoard, insertItem, getBoard, now, cid, DEKK, ASSETS }))(); // Dekkhotell workspace (once per database)
   try { DEKK.EXTRA().recompute(true); } catch (e) { console.error('recompute', e.message); }
 }
+try { ORDERS.ensureBoard(); } catch (e) { console.error('ordre board', e); }
 
 const dist = path.join(__dirname, '..', 'dist');
 app.use(express.static(dist, { setHeaders: (res, f) => { if (/(sw\.js|index\.html|\.webmanifest)$/.test(f)) res.setHeader('Cache-Control', 'no-cache'); else if (f.includes(path.sep + 'assets' + path.sep)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); } }));

@@ -225,13 +225,18 @@ function LongTextCell({ value, onChange }) {
   );
 }
 
+function linkHref(url) {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url) || url.startsWith('/')) return url;
+  return 'https://' + url;
+}
 function LinkCell({ value, onChange }) {
   const ref = useRef(); const [open, setOpen] = useState(false);
   const v = value || {}; const [url, setUrl] = useState(''); const [text, setText] = useState('');
   return (
     <>
       <div ref={ref} className="cell-text" onClick={() => { setUrl(v.url || ''); setText(v.text || ''); setOpen(true); }} data-testid="link-cell">
-        {v.url ? <a href={v.url.startsWith('http') ? v.url : 'https://' + v.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}><ExternalLink size={12} /> {v.text || v.url}</a> : <span className="ghost-plus"><Plus size={14} /></span>}
+        {v.url ? <a href={linkHref(v.url)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}><ExternalLink size={12} /> {v.text || v.url}</a> : <span className="ghost-plus"><Plus size={14} /></span>}
       </div>
       {open && (
         <Popover anchor={ref.current} onClose={() => setOpen(false)} width={280}>
