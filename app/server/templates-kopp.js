@@ -1,4 +1,4 @@
-// Kleen webshop orders. Column titles are the contract the order webhook writes to. The settings.kopp flag is an internal marker.
+// Rensa webshop orders. Column titles are the contract the order webhook writes to. The settings.kopp flag is an internal marker.
 const { col, grp, cid, C } = require('./templates');
 
 const STATUS = [
@@ -48,16 +48,16 @@ function ordre() {
     groups,
     items: [],
     automations,
-    description: 'Ordrer fra nettbutikken Kleen. Nye ordrer får frakt automatisk (Pakke i postkassen).',
+    description: 'Ordrer fra nettbutikken Rensa. Nye ordrer får frakt automatisk (Pakke i postkassen).',
     views: [{ type: 'kanban', name: 'Status' }],
   };
 }
 
 module.exports = {
   kopp_ordre: {
-    name: 'Ordre',
+    name: 'Rensa – Ordre',
     icon: '📦',
-    label: 'Kleen – Ordre',
+    label: 'Rensa – Ordre',
     desc: 'Nettbutikkordrer med frakt og sporing',
     make: ordre,
   },
