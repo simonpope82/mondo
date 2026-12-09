@@ -4,6 +4,7 @@ import { Avatar, EditableText, dialog } from './ui.jsx';
 import { Cell } from './Cells.jsx';
 import { COLUMN_TYPES, timeAgo } from './constants.js';
 import { X, Trash2, MessageCircle, Info, Activity, Send, Reply, AtSign } from 'lucide-react';
+import OrdreCard, { isKoppOrdre } from './OrdreCard.jsx';
 
 export function renderBody(body, people) {
   const names = people.map((p) => p.name).sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -65,6 +66,7 @@ export default function ItemPanel({ item, A, ctx, onClose, onUpdatesChanged }) {
           <button className={tab === 'activity' ? 'on' : ''} onClick={() => setTab('activity')}><Activity size={16} /> Activity</button>
         </div>
         <div className="panel-body">
+          {isKoppOrdre(ctx.board) && !item.parent_id && <OrdreCard item={item} cols={ctx.board.columns} A={A} />}
           {tab === 'updates' && <>
             <MentionBox people={ctx.people} onSend={(b, m) => post(b, m)} />
             {!roots.length && <div className="empty-updates">💬<b>No updates yet</b><span>Write a note, ask a question, or @mention someone.</span></div>}

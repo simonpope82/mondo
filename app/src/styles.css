@@ -353,6 +353,22 @@ a { color: var(--primary); text-decoration: none; }
 .act-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .act-row > div { flex: 1; }
 
+/* Kopp order shipment card */
+.kopp-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 12px; margin-bottom: 14px; }
+.kopp-card-head { display: flex; align-items: center; gap: 8px; }
+.kopp-pill { color: #fff; font-size: 12px; font-weight: 700; border-radius: 4px; padding: 2px 8px; }
+.kopp-who { margin: 10px 0; font-size: 13px; }
+.kopp-lines { white-space: pre-wrap; margin-top: 6px; }
+.kopp-label { border: 2px solid #222; border-radius: 6px; padding: 12px 14px; margin: 8px 0 12px; background: #fff; }
+.kopp-label-kicker { font-size: 11px; letter-spacing: .4px; text-transform: uppercase; color: #666; font-weight: 700; }
+.kopp-label-track { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 18px; font-weight: 700; margin: 4px 0 10px; letter-spacing: .3px; }
+.kopp-label-to { font-size: 10px; letter-spacing: .6px; color: #888; font-weight: 700; }
+.kopp-label-name { font-size: 16px; font-weight: 700; }
+.kopp-label-zip { font-size: 15px; font-weight: 700; margin-top: 2px; }
+.kopp-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.kopp-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.kopp-err { color: #e2445c; font-size: 13px; margin-top: 8px; }
+
 /* automations */
 .auto-rule { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; background: #fff; }
 .auto-rule.off { opacity: .5; }

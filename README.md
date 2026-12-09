@@ -62,6 +62,8 @@ ADMIN_EMAIL=you@example.org ADMIN_PASSWORD='Some-Long-Pass-12' npm start   # htt
 | `GEOCODE_CONTACT` / `GEOCODE_USER_AGENT` | ADMIN_EMAIL | contact sent to OpenStreetMap Nominatim (needs a real address) |
 | `GEOCODE_COUNTRIES` | no,se,dk | limits address search |
 
+Rensa order intake and Bring shipping use their own variables. They are listed in [Rensa orders](#rensa-orders-nettbutikk). Do not commit secrets; set them in the shell or in the Render dashboard. Older `KLEEN_*` and `KOPP_*` names still work when the matching `RENSA_*` name is unset.
+
 ## Phone app (PWA)
 - **iPhone:** open the site in Safari → Share → *Add to Home Screen*. Push alerts need iOS 16.4+ and must be turned on from the Home Screen app.
 - **Android:** Chrome shows an **Install** button in mondo (or ⋮ → *Install app*).
@@ -78,7 +80,7 @@ Add a **Location** column, type an address (search uses OpenStreetMap Nominatim,
 - **Paid, with data that is kept (later):** `render-paid-disk.yaml`: Starter plan with a 1 GB disk at `/var/data`, about $7.25/month.
 
 ## Files
-- `app/server/`: `index.js` (API, automations, forms, notifications), `auth.js` (login, sessions, users), `push.js` (web push), `geo.js` (address search), `templates.js`, `seed.js` (demo data).
+- `app/server/`: `index.js` (API, automations, forms, notifications), `auth.js` (login, sessions, users), `push.js` (web push), `geo.js` (address search), `templates.js`, `seed.js` (demo data), `orders.js` (Rensa order intake), `shipping.js` (Bring, mock, PostNord slot).
 - `app/src/`: `App.jsx`, `Board.jsx`, `TableView.jsx`, `MobileList.jsx`, `Cells.jsx`, `Location.jsx`, `MapView.jsx`, `Views.jsx`, `ItemPanel.jsx`, `Automations.jsx`, `Forms.jsx`, `Home.jsx`, `Auth.jsx`, `pwa.jsx`.
 - `app/public/`: manifest, icons, service worker (`sw.js`).
 
@@ -147,3 +149,56 @@ Workspace **Dekkhotell** with editable template boards (also available under *Ne
 - Delivery: e-mail via SMTP if `SMTP_HOST`, `SMTP_PORT` (587/465), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are set. Otherwise logged + saved as draft in Utboks, and the admin can copy the link on the Users page. SMS: no provider yet → draft.
 - Links use `PUBLIC_URL` (or Render's `RENDER_EXTERNAL_URL`), not the request Host header.
 - Test: `node tests/reset.mjs <url>` (throwaway user, cleaned up).
+
+## Rensa orders (nettbutikk)
+
+Workspace **Rensa**, board **Rensa – Ordre**. Mondo creates it on startup when it is missing (also under *New board → Rensa – Ordre*). A workspace or board still named **Kopp** or **Kleen** from an earlier name is renamed to Rensa instead of copied. Columns: ordrenummer, dato, kunde navn, e-post, telefon, adresse, postnummer, sted, produkter (linjer med antall), sum, status (Ny, Pakkes, Sendt, Levert, Avbrutt), fraktmetode, sporingsnummer, sporingslenke, fraktetikett.
+
+Changing status moves the row into the group with the same name. **Marker som sendt** on the order sets status to Sendt.
+
+### Setup
+
+1. Set the variables below (Render dashboard or the shell). Leave the Bring keys empty until the Mybring user, API key and customer number exist — orders then get a **mock** shipment (fake tracking number + a placeholder PDF label) and status **Pakkes**.
+2. Start mondo. The Rensa – Ordre board appears in the Rensa workspace.
+3. Shopify: Admin → Settings → Notifications → Webhooks → order creation → `https://mondo-qyw7.onrender.com/api/webhooks/shopify/orders-create` (locally `http://localhost:4321/api/webhooks/shopify/orders-create`). Format JSON. Copy the signing secret into `SHOPIFY_WEBHOOK_SECRET`.
+4. The shop's mock checkout sends `POST /api/orders` with `Authorization: Bearer <RENSA_ORDER_TOKEN>`.
+5. When Bring keys and a sender address are set, the same flow books **Pakke i postkassen** (product `3584`, next-day handover when it is before 16:00 on a weekday in Europe/Oslo). `BRING_TEST=1` sends Bring's test indicator so the booking is not a live shipment.
+6. PostNord is a slot only (`RENSA_SHIPPING=postnord`). The adapter throws until it is implemented; the order is still saved as Ny.
+
+Idempotent on order id. Shopify ids are keyed as `shopify:<id>` (the id is read from the raw body, so large ids are not rounded). Mock-checkout orders are keyed by the id in the JSON body. A repeat delivery returns the same item and does not book a second parcel.
+
+```bash
+curl -s -X POST http://localhost:4321/api/orders \
+  -H "Authorization: Bearer $RENSA_ORDER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id":"rensa-1001","orderNumber":"RENSA-1001","name":"Kari Nordmann","email":"kari@example.com","phone":"+4791234567","address":"Storgata 1","zip":"0150","city":"Oslo","lines":[{"title":"Rengjøringstabletter","qty":2,"price":149}],"total":298}'
+```
+
+`lines` may also be a string, one `2 × Navn` per line. The label PDF is `GET /api/orders/labels/<file>` and requires a logged-in staff session.
+
+### Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SHOPIFY_WEBHOOK_SECRET` | – | HMAC secret for `X-Shopify-Hmac-Sha256`. Required for the Shopify webhook; unsigned requests are rejected |
+| `RENSA_ORDER_TOKEN` | – | Bearer token for `POST /api/orders`. Required; requests are rejected when it is unset. `KLEEN_ORDER_TOKEN`, then `KOPP_ORDER_TOKEN`, is accepted when this is unset |
+| `BRING_API_UID` | – | Mybring user email (`X-Mybring-API-Uid`) |
+| `BRING_API_KEY` | – | Mybring API key (`X-Mybring-API-Key`) |
+| `BRING_CUSTOMER_NUMBER` | – | Bring customer number on the booking |
+| `BRING_SENDER_NAME` | Rensa | Sender name on the label |
+| `BRING_SENDER_ADDRESS` | – | Sender street. Required for a real Bring booking |
+| `BRING_SENDER_POSTAL` | – | Sender postnummer. Required for a real Bring booking |
+| `BRING_SENDER_CITY` | – | Sender city. Required for a real Bring booking |
+| `BRING_SENDER_COUNTRY` | NO | Sender country code |
+| `BRING_SENDER_EMAIL` | – | Sender contact email |
+| `BRING_SENDER_PHONE` | – | Sender phone |
+| `BRING_PRODUCT_ID` | 3584 | Bring product. 3584 is Pakke i postkassen |
+| `BRING_TEST` | – | `1` = send `X-Bring-Test-Indicator: true` |
+| `BRING_CLIENT_URL` | `PUBLIC_URL` or the Render URL | `X-Bring-Client-URL` |
+| `RENSA_SHIPPING` | auto | `bring`, `mock`, or `postnord`. Auto uses Bring when the three Bring keys are set, otherwise mock. `KLEEN_SHIPPING`, then `KOPP_SHIPPING`, is accepted when this is unset |
+| `RENSA_PARCEL_WEIGHT_KG` | 0.4 | Parcel weight (`KLEEN_PARCEL_WEIGHT_KG`, then `KOPP_PARCEL_WEIGHT_KG`) |
+| `RENSA_PARCEL_LENGTH_CM` | 20 | Parcel length (`KLEEN_PARCEL_LENGTH_CM`, then `KOPP_PARCEL_LENGTH_CM`) |
+| `RENSA_PARCEL_WIDTH_CM` | 14 | Parcel width (`KLEEN_PARCEL_WIDTH_CM`, then `KOPP_PARCEL_WIDTH_CM`) |
+| `RENSA_PARCEL_HEIGHT_CM` | 5 | Parcel height, mailbox-sized (`KLEEN_PARCEL_HEIGHT_CM`, then `KOPP_PARCEL_HEIGHT_CM`) |
+
+Test (starts its own server, no Bring keys): `cd app && node tests/kopp-orders.mjs`.
