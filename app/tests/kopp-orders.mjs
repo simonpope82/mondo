@@ -1,4 +1,4 @@
-// Kopp orders: Shopify HMAC, idempotency, mock shipment. Starts its own server.
+// Kleen orders: Shopify HMAC, idempotency, mock shipment, Kopp name fallback. Starts its own server.
 //   node tests/kopp-orders.mjs
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -75,8 +75,8 @@ await check('HMAC valid and invalid', async () => {
 });
 
 await check('mock shipment PDF and tracking number', async () => {
-  const shipment = await new shipping.MockAdapter({ BRING_SENDER_NAME: 'Kopp' }).createShipment({
-    id: 'kopp-1', orderNumber: 'KOPP-1', name: 'Ola', address: 'Storgata 1', zip: '0150', city: 'Oslo', country: 'NO',
+  const shipment = await new shipping.MockAdapter({}).createShipment({
+    id: 'kleen-1', orderNumber: '1001', name: 'Ola', address: 'Storgata 1', zip: '0150', city: 'Oslo', country: 'NO',
     lines: [{ title: 'Rengjøringstabletter', qty: 1 }],
   });
   if (shipment.carrier !== 'mock') throw new Error(shipment.carrier);
@@ -98,8 +98,8 @@ await check('Bring payload is product 3584 (stubbed fetch)', async () => {
   };
   const adapter = new shipping.BringAdapter({
     BRING_API_UID: 'api@kopp.example', BRING_API_KEY: 'test-key', BRING_CUSTOMER_NUMBER: '10012345678',
-    BRING_SENDER_NAME: 'Kopp', BRING_SENDER_ADDRESS: 'Lageret 1', BRING_SENDER_POSTAL: '0151', BRING_SENDER_CITY: 'Oslo',
-    BRING_TEST: '1', PUBLIC_URL: 'https://mondo.example',
+    BRING_SENDER_ADDRESS: 'Lageret 1', BRING_SENDER_POSTAL: '0151', BRING_SENDER_CITY: 'Oslo',
+    BRING_TEST: '1', PUBLIC_URL: 'https://mondo.example', KOPP_PARCEL_WEIGHT_KG: '1.25',
   }, { fetch: fetchStub });
   const shipment = await adapter.createShipment({
     id: 'kopp-9', orderNumber: 'KOPP-9', name: 'Kari Nygård', email: 'kari@example.com', phone: '+4791234567',
@@ -115,21 +115,55 @@ await check('Bring payload is product 3584 (stubbed fetch)', async () => {
   if (c.parties.recipient.postalCode !== '0150') throw new Error('zip');
   if (c.parties.recipient.name !== 'Kari Nygård') throw new Error('recipient');
   if (c.parties.sender.addressLine !== 'Lageret 1') throw new Error('sender');
+  if (c.parties.sender.name !== 'Kleen') throw new Error('sender name ' + c.parties.sender.name);
+  if (c.packages[0].weightInKg !== 1.25) throw new Error('old parcel weight ' + c.packages[0].weightInKg);
   if (!c.shippingDateTime) throw new Error('no handover time');
   if (shipment.carrier !== 'bring') throw new Error(shipment.carrier);
   if (shipment.trackingNumber !== '370438101263797410') throw new Error(shipment.trackingNumber);
   if (shipment.labelPdf.slice(0, 4).toString() !== '%PDF') throw new Error('label bytes');
+  if (shipping.kleenEnv({ KLEEN_ORDER_TOKEN: 'new', KOPP_ORDER_TOKEN: 'old' }, 'ORDER_TOKEN') !== 'new') throw new Error('KLEEN_ should win');
+  if (shipping.kleenEnv({ KOPP_SHIPPING: 'mock' }, 'SHIPPING') !== 'mock') throw new Error('KOPP_ fallback');
+  if (shipping.kleenEnv({ KOPP_PARCEL_WEIGHT_KG: '1.5' }, 'PARCEL_WEIGHT_KG') !== '1.5') throw new Error('parcel fallback');
   if (shipping.createShippingAdapter({}).id !== 'mock') throw new Error('expected mock without keys');
   if (shipping.createShippingAdapter({ BRING_API_UID: 'a', BRING_API_KEY: 'b', BRING_CUSTOMER_NUMBER: 'c' }).id !== 'bring') throw new Error('expected bring');
+  if (shipping.createShippingAdapter({ KOPP_SHIPPING: 'mock', BRING_API_UID: 'a', BRING_API_KEY: 'b', BRING_CUSTOMER_NUMBER: 'c' }).id !== 'mock') throw new Error('old KOPP_SHIPPING should force mock');
   let threw = false;
   try { await new shipping.PostNordAdapter().createShipment({}); } catch (e) { threw = /PostNord/.test(e.message); }
   if (!threw) throw new Error('PostNord adapter should refuse');
 });
 
+await check('renames an existing Kopp workspace and board', async () => {
+  const Database = require('better-sqlite3');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleen-rename-'));
+  const db = new Database(path.join(dir, 't.db'));
+  db.exec(`create table workspaces(id text primary key, name text, color text, pos integer, created text);
+    create table boards(id text primary key, workspace_id text, name text, description text, icon text, columns text, sub_columns text, groups_ text, views text, favorite integer, pos integer, created text, updated text);`);
+  db.prepare('insert into workspaces values(?,?,?,?,?)').run('w_kopp', 'Kopp', '#7f5347', 1, 't');
+  db.prepare('insert into boards values(?,?,?,?,?,?,?,?,?,?,?,?,?)').run('b1', 'w_kopp', 'Kopp', 'Ordrer fra nettbutikken Kopp. (kopp:ordre)', '📦', '[]', '[]', '[]', '[]', 0, 1, 't', 't');
+  const parse = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
+  const api = orders.setup(db, {
+    createBoard() { throw new Error('should rename the Kopp board, not create another'); },
+    insertItem() { throw new Error('no item'); },
+    getBoard(id) {
+      const b = db.prepare('select * from boards where id=?').get(id);
+      if (!b) return null;
+      return { id: b.id, name: b.name, description: b.description || '', columns: parse(b.columns, []), groups: parse(b.groups_, []) };
+    },
+    log() {}, touch() {}, now: () => 't', cid: (p) => p + '1', DATA_DIR: dir,
+  });
+  const board = api.ensureBoard();
+  const ws = db.prepare('select name from workspaces').all();
+  if (ws.length !== 1 || ws[0].name !== 'Kleen') throw new Error('workspaces ' + JSON.stringify(ws));
+  if (board.name !== 'Kleen') throw new Error('board name ' + board.name);
+  if (!String(board.description).includes('nettbutikken Kleen')) throw new Error(board.description);
+  if (String(board.description).includes('nettbutikken Kopp')) throw new Error('description still says Kopp');
+  db.close();
+});
+
 let child;
 let serverLog = '';
-const env = { ...process.env, DATA_DIR: dataDir, PORT: String(PORT), HOST: '127.0.0.1', SEED_DEMO: '0', ADMIN_EMAIL: EMAIL, ADMIN_PASSWORD: PASSWORD, ADMIN_NAME: 'Kopp Test', SHOPIFY_WEBHOOK_SECRET: SECRET, KOPP_ORDER_TOKEN: TOKEN, KOPP_SHIPPING: 'mock' };
-for (const k of ['BRING_API_UID', 'BRING_API_KEY', 'BRING_CUSTOMER_NUMBER']) delete env[k];
+const env = { ...process.env, DATA_DIR: dataDir, PORT: String(PORT), HOST: '127.0.0.1', SEED_DEMO: '0', ADMIN_EMAIL: EMAIL, ADMIN_PASSWORD: PASSWORD, ADMIN_NAME: 'Kleen Test', SHOPIFY_WEBHOOK_SECRET: SECRET, KLEEN_ORDER_TOKEN: TOKEN, KLEEN_SHIPPING: 'mock' };
+for (const k of ['BRING_API_UID', 'BRING_API_KEY', 'BRING_CUSTOMER_NUMBER', 'KOPP_ORDER_TOKEN', 'KOPP_SHIPPING']) delete env[k];
 child = spawn(process.execPath, ['server/index.js'], { cwd: appDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
 child.stdout.on('data', (d) => { serverLog += d; });
 child.stderr.on('data', (d) => { serverLog += d; });
@@ -149,11 +183,13 @@ try {
     if (login.status !== 200) throw new Error(login.text);
     cookie = login.cookie;
     const boot = await api('/api/bootstrap', { cookie });
-    const ws = boot.json.workspaces.find((w) => w.name === 'Kopp');
-    if (!ws) throw new Error('no Kopp workspace');
+    const ws = boot.json.workspaces.find((w) => w.name === 'Kleen');
+    if (!ws) throw new Error('no Kleen workspace: ' + boot.json.workspaces.map((w) => w.name).join(','));
+    if (boot.json.workspaces.some((w) => w.name === 'Kopp')) throw new Error('Kopp workspace was not renamed');
     const board = boot.json.boards.find((b) => b.name === 'Ordre' && b.workspace_id === ws.id);
     if (!board) throw new Error('no Ordre board');
     const full = await api('/api/boards/' + board.id, { cookie });
+    if (!String(full.json.board.description).includes('nettbutikken Kleen')) throw new Error(full.json.board.description);
     const titles = full.json.board.columns.map((c) => c.title);
     for (const t of ['ordrenummer', 'dato', 'kunde navn', 'e-post', 'telefon', 'adresse', 'postnummer', 'sted', 'produkter', 'sum', 'status', 'fraktmetode', 'sporingsnummer', 'sporingslenke', 'fraktetikett']) {
       if (!titles.includes(t)) throw new Error('missing ' + t);

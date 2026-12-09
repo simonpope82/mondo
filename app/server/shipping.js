@@ -1,4 +1,4 @@
-// Shipping adapters for Kopp orders.
+// Shipping adapters for Kleen orders. KLEEN_* env vars win; KOPP_* is the old name and still works.
 // createShipment(order) → { carrier, productId, productName, method, trackingNumber, trackingUrl, labelPdf, labelRemoteUrl }
 // Add a carrier by implementing that method and branching in createShippingAdapter (PostNord is the stub).
 
@@ -36,15 +36,25 @@ function handoverIso(now = new Date()) {
 
 function clip(s, n) { return String(s || '').slice(0, n); }
 
+// Prefer KLEEN_<suffix>. Fall back to KOPP_<suffix> so existing deployments keep working.
+function kleenEnv(env, suffix) {
+  const next = env['KLEEN_' + suffix];
+  if (next != null && String(next) !== '') return next;
+  const prev = env['KOPP_' + suffix];
+  if (prev != null && String(prev) !== '') return prev;
+  return undefined;
+}
+
 function parcelFrom(order, env) {
   const title = (order.lines && order.lines[0] && order.lines[0].title) || 'Rengjøringstabletter';
+  const num = (suffix, fallback) => Number(kleenEnv(env, suffix)) || fallback;
   return {
-    weightInKg: Number(env.KOPP_PARCEL_WEIGHT_KG) || 0.4,
+    weightInKg: num('PARCEL_WEIGHT_KG', 0.4),
     goodsDescription: clip(title, 35),
     dimensions: {
-      heightInCm: Number(env.KOPP_PARCEL_HEIGHT_CM) || 5,
-      lengthInCm: Number(env.KOPP_PARCEL_LENGTH_CM) || 20,
-      widthInCm: Number(env.KOPP_PARCEL_WIDTH_CM) || 14,
+      heightInCm: num('PARCEL_HEIGHT_CM', 5),
+      lengthInCm: num('PARCEL_LENGTH_CM', 20),
+      widthInCm: num('PARCEL_WIDTH_CM', 14),
     },
   };
 }
@@ -58,7 +68,7 @@ function writeLabelPdf(info) {
     doc.on('error', reject);
     const test = info.carrier !== 'bring';
     doc.rect(10, 10, 263.5, 405).lineWidth(2).stroke('#111');
-    doc.font('Helvetica-Bold').fontSize(11).fillColor('#555').text(test ? 'KOPP  ·  TESTETIKETT' : 'KOPP', 22, 22, { width: 240, align: 'center' });
+    doc.font('Helvetica-Bold').fontSize(11).fillColor('#555').text(test ? 'KLEEN  ·  TESTETIKETT' : 'KLEEN', 22, 22, { width: 240, align: 'center' });
     doc.fontSize(16).fillColor('#111').text(info.productName || MAILBOX_NAME, 22, 42, { width: 240, align: 'center' });
     if (test) doc.font('Helvetica').fontSize(8).fillColor('#a33').text('Ikke gyldig hos Posten. Kun plassholder til Bring-nøklene er satt.', 22, 66, { width: 240, align: 'center' });
     doc.font('Helvetica').fontSize(8).fillColor('#666').text('SPORINGSNUMMER', 22, 100);
@@ -71,7 +81,7 @@ function writeLabelPdf(info) {
     doc.font('Helvetica').fontSize(10).fillColor('#333').text(info.country || 'NO', 22, 234);
     doc.moveTo(22, 258).lineTo(260, 258).stroke('#ccc');
     doc.font('Helvetica').fontSize(8).fillColor('#666').text('AVSENDER', 22, 270);
-    doc.font('Helvetica').fontSize(11).fillColor('#111').text(info.senderName || 'Kopp', 22, 282, { width: 240 });
+    doc.font('Helvetica').fontSize(11).fillColor('#111').text(info.senderName || 'Kleen', 22, 282, { width: 240 });
     doc.fontSize(9).fillColor('#333').text([info.senderAddress, `${info.senderZip || ''} ${info.senderCity || ''}`.trim()].filter(Boolean).join(', '), 22, 298, { width: 240 });
     doc.font('Helvetica').fontSize(9).fillColor('#333').text(`Ordre ${info.orderNumber || ''}`, 22, 360, { width: 240 });
     doc.fontSize(8).fillColor('#888').text(info.lines || '', 22, 376, { width: 240, height: 28, ellipsis: true });
@@ -88,7 +98,7 @@ class MockAdapter {
     const n = String(crypto.randomInt(0, 1e10)).padStart(10, '0');
     const trackingNumber = `MOCK${n}NO`;
     const trackingUrl = `https://sporing.posten.no/sporing/${trackingNumber}`;
-    const senderName = this.env.BRING_SENDER_NAME || 'Kopp';
+    const senderName = this.env.BRING_SENDER_NAME || 'Kleen';
     const labelPdf = await writeLabelPdf({
       carrier: 'mock',
       productName: MAILBOX_NAME,
@@ -127,7 +137,7 @@ class BringAdapter {
   sender() {
     const e = this.env;
     return {
-      name: e.BRING_SENDER_NAME || 'Kopp',
+      name: e.BRING_SENDER_NAME || 'Kleen',
       address: e.BRING_SENDER_ADDRESS || '',
       postal: String(e.BRING_SENDER_POSTAL || '').replace(/\s/g, ''),
       city: e.BRING_SENDER_CITY || '',
@@ -225,16 +235,16 @@ class BringAdapter {
   }
 }
 
-// Not wired to the network yet. Selected only when KOPP_SHIPPING=postnord.
+// Not wired to the network yet. Selected only when KLEEN_SHIPPING=postnord (KOPP_SHIPPING still works).
 class PostNordAdapter {
   constructor() { this.id = 'postnord'; }
   async createShipment() {
-    throw new Error('PostNord is not connected yet. Implement PostNordAdapter.createShipment, or unset KOPP_SHIPPING to use Bring or the mock adapter.');
+    throw new Error('PostNord is not connected yet. Implement PostNordAdapter.createShipment, or unset KLEEN_SHIPPING to use Bring or the mock adapter.');
   }
 }
 
 function createShippingAdapter(env = process.env, deps = {}) {
-  const choice = String(env.KOPP_SHIPPING || '').toLowerCase();
+  const choice = String(kleenEnv(env, 'SHIPPING') || '').toLowerCase();
   if (choice === 'postnord') return new PostNordAdapter();
   if (choice === 'mock') return new MockAdapter(env);
   if (choice === 'bring' || bringReady(env)) return new BringAdapter(env, deps);
@@ -243,6 +253,7 @@ function createShippingAdapter(env = process.env, deps = {}) {
 
 module.exports = {
   createShippingAdapter,
+  kleenEnv,
   MockAdapter,
   BringAdapter,
   PostNordAdapter,

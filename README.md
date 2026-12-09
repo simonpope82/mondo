@@ -62,7 +62,7 @@ ADMIN_EMAIL=you@example.org ADMIN_PASSWORD='Some-Long-Pass-12' npm start   # htt
 | `GEOCODE_CONTACT` / `GEOCODE_USER_AGENT` | ADMIN_EMAIL | contact sent to OpenStreetMap Nominatim (needs a real address) |
 | `GEOCODE_COUNTRIES` | no,se,dk | limits address search |
 
-Kopp order intake and Bring shipping use their own variables. They are listed in [Kopp orders](#kopp-orders-nettbutikk). Do not commit secrets; set them in the shell or in the Render dashboard.
+Kleen order intake and Bring shipping use their own variables. They are listed in [Kleen orders](#kleen-orders-nettbutikk). Do not commit secrets; set them in the shell or in the Render dashboard. Older `KOPP_ORDER_TOKEN`, `KOPP_SHIPPING` and `KOPP_PARCEL_*` names still work if the `KLEEN_*` name is unset.
 
 ## Phone app (PWA)
 - **iPhone:** open the site in Safari → Share → *Add to Home Screen*. Push alerts need iOS 16.4+ and must be turned on from the Home Screen app.
@@ -80,7 +80,7 @@ Add a **Location** column, type an address (search uses OpenStreetMap Nominatim,
 - **Paid, with data that is kept (later):** `render-paid-disk.yaml`: Starter plan with a 1 GB disk at `/var/data`, about $7.25/month.
 
 ## Files
-- `app/server/`: `index.js` (API, automations, forms, notifications), `auth.js` (login, sessions, users), `push.js` (web push), `geo.js` (address search), `templates.js`, `seed.js` (demo data), `orders.js` (Kopp order intake), `shipping.js` (Bring, mock, PostNord slot).
+- `app/server/`: `index.js` (API, automations, forms, notifications), `auth.js` (login, sessions, users), `push.js` (web push), `geo.js` (address search), `templates.js`, `seed.js` (demo data), `orders.js` (Kleen order intake), `shipping.js` (Bring, mock, PostNord slot).
 - `app/src/`: `App.jsx`, `Board.jsx`, `TableView.jsx`, `MobileList.jsx`, `Cells.jsx`, `Location.jsx`, `MapView.jsx`, `Views.jsx`, `ItemPanel.jsx`, `Automations.jsx`, `Forms.jsx`, `Home.jsx`, `Auth.jsx`, `pwa.jsx`.
 - `app/public/`: manifest, icons, service worker (`sw.js`).
 
@@ -150,28 +150,28 @@ Workspace **Dekkhotell** with editable template boards (also available under *Ne
 - Links use `PUBLIC_URL` (or Render's `RENDER_EXTERNAL_URL`), not the request Host header.
 - Test: `node tests/reset.mjs <url>` (throwaway user, cleaned up).
 
-## Kopp orders (nettbutikk)
+## Kleen orders (nettbutikk)
 
-Workspace **Kopp**, board **Ordre**. Mondo creates it on startup when it is missing (also under *New board → Kopp – Ordre*). Columns: ordrenummer, dato, kunde navn, e-post, telefon, adresse, postnummer, sted, produkter (linjer med antall), sum, status (Ny, Pakkes, Sendt, Levert, Avbrutt), fraktmetode, sporingsnummer, sporingslenke, fraktetikett.
+Workspace **Kleen**, board **Ordre**. Mondo creates it on startup when it is missing (also under *New board → Kleen – Ordre*). A workspace or board still named **Kopp** from the earlier placeholder is renamed to Kleen instead of copied. Columns: ordrenummer, dato, kunde navn, e-post, telefon, adresse, postnummer, sted, produkter (linjer med antall), sum, status (Ny, Pakkes, Sendt, Levert, Avbrutt), fraktmetode, sporingsnummer, sporingslenke, fraktetikett.
 
 Changing status moves the row into the group with the same name. **Marker som sendt** on the order sets status to Sendt.
 
 ### Setup
 
 1. Set the variables below (Render dashboard or the shell). Leave the Bring keys empty until the Mybring user, API key and customer number exist — orders then get a **mock** shipment (fake tracking number + a placeholder PDF label) and status **Pakkes**.
-2. Start mondo. The Ordre board appears in the Kopp workspace.
+2. Start mondo. The Ordre board appears in the Kleen workspace.
 3. Shopify: Admin → Settings → Notifications → Webhooks → order creation → `https://mondo-qyw7.onrender.com/api/webhooks/shopify/orders-create` (locally `http://localhost:4321/api/webhooks/shopify/orders-create`). Format JSON. Copy the signing secret into `SHOPIFY_WEBHOOK_SECRET`.
-4. The shop's mock checkout sends `POST /api/orders` with `Authorization: Bearer <KOPP_ORDER_TOKEN>`.
+4. The shop's mock checkout sends `POST /api/orders` with `Authorization: Bearer <KLEEN_ORDER_TOKEN>`.
 5. When Bring keys and a sender address are set, the same flow books **Pakke i postkassen** (product `3584`, next-day handover when it is before 16:00 on a weekday in Europe/Oslo). `BRING_TEST=1` sends Bring's test indicator so the booking is not a live shipment.
-6. PostNord is a slot only (`KOPP_SHIPPING=postnord`). The adapter throws until it is implemented; the order is still saved as Ny.
+6. PostNord is a slot only (`KLEEN_SHIPPING=postnord`). The adapter throws until it is implemented; the order is still saved as Ny.
 
-Idempotent on order id. Shopify ids are keyed as `shopify:<id>` (the id is read from the raw body, so large ids are not rounded). Mock-checkout ids are keyed as `kopp:<id>`. A repeat delivery returns the same item and does not book a second parcel.
+Idempotent on order id. Shopify ids are keyed as `shopify:<id>` (the id is read from the raw body, so large ids are not rounded). Mock-checkout orders are keyed by the id in the JSON body. A repeat delivery returns the same item and does not book a second parcel.
 
 ```bash
 curl -s -X POST http://localhost:4321/api/orders \
-  -H "Authorization: Bearer $KOPP_ORDER_TOKEN" \
+  -H "Authorization: Bearer $KLEEN_ORDER_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"id":"kopp-1001","orderNumber":"KOPP-1001","name":"Kari Nordmann","email":"kari@example.com","phone":"+4791234567","address":"Storgata 1","zip":"0150","city":"Oslo","lines":[{"title":"Rengjøringstabletter","qty":2,"price":149}],"total":298}'
+  -d '{"id":"kleen-1001","orderNumber":"KLEEN-1001","name":"Kari Nordmann","email":"kari@example.com","phone":"+4791234567","address":"Storgata 1","zip":"0150","city":"Oslo","lines":[{"title":"Rengjøringstabletter","qty":2,"price":149}],"total":298}'
 ```
 
 `lines` may also be a string, one `2 × Navn` per line. The label PDF is `GET /api/orders/labels/<file>` and requires a logged-in staff session.
@@ -181,11 +181,11 @@ curl -s -X POST http://localhost:4321/api/orders \
 | Variable | Default | Meaning |
 |---|---|---|
 | `SHOPIFY_WEBHOOK_SECRET` | – | HMAC secret for `X-Shopify-Hmac-Sha256`. Required for the Shopify webhook; unsigned requests are rejected |
-| `KOPP_ORDER_TOKEN` | – | Bearer token for `POST /api/orders`. Required; requests are rejected when it is unset |
+| `KLEEN_ORDER_TOKEN` | – | Bearer token for `POST /api/orders`. Required; requests are rejected when it is unset. `KOPP_ORDER_TOKEN` is accepted when this is unset |
 | `BRING_API_UID` | – | Mybring user email (`X-Mybring-API-Uid`) |
 | `BRING_API_KEY` | – | Mybring API key (`X-Mybring-API-Key`) |
 | `BRING_CUSTOMER_NUMBER` | – | Bring customer number on the booking |
-| `BRING_SENDER_NAME` | Kopp | Sender name on the label |
+| `BRING_SENDER_NAME` | Kleen | Sender name on the label |
 | `BRING_SENDER_ADDRESS` | – | Sender street. Required for a real Bring booking |
 | `BRING_SENDER_POSTAL` | – | Sender postnummer. Required for a real Bring booking |
 | `BRING_SENDER_CITY` | – | Sender city. Required for a real Bring booking |
@@ -195,10 +195,10 @@ curl -s -X POST http://localhost:4321/api/orders \
 | `BRING_PRODUCT_ID` | 3584 | Bring product. 3584 is Pakke i postkassen |
 | `BRING_TEST` | – | `1` = send `X-Bring-Test-Indicator: true` |
 | `BRING_CLIENT_URL` | `PUBLIC_URL` or the Render URL | `X-Bring-Client-URL` |
-| `KOPP_SHIPPING` | auto | `bring`, `mock`, or `postnord`. Auto uses Bring when the three Bring keys are set, otherwise mock |
-| `KOPP_PARCEL_WEIGHT_KG` | 0.4 | Parcel weight |
-| `KOPP_PARCEL_LENGTH_CM` | 20 | Parcel length |
-| `KOPP_PARCEL_WIDTH_CM` | 14 | Parcel width |
-| `KOPP_PARCEL_HEIGHT_CM` | 5 | Parcel height (mailbox-sized) |
+| `KLEEN_SHIPPING` | auto | `bring`, `mock`, or `postnord`. Auto uses Bring when the three Bring keys are set, otherwise mock. `KOPP_SHIPPING` is accepted when this is unset |
+| `KLEEN_PARCEL_WEIGHT_KG` | 0.4 | Parcel weight (`KOPP_PARCEL_WEIGHT_KG` if unset) |
+| `KLEEN_PARCEL_LENGTH_CM` | 20 | Parcel length (`KOPP_PARCEL_LENGTH_CM` if unset) |
+| `KLEEN_PARCEL_WIDTH_CM` | 14 | Parcel width (`KOPP_PARCEL_WIDTH_CM` if unset) |
+| `KLEEN_PARCEL_HEIGHT_CM` | 5 | Parcel height, mailbox-sized (`KOPP_PARCEL_HEIGHT_CM` if unset) |
 
 Test (starts its own server, no Bring keys): `cd app && node tests/kopp-orders.mjs`.

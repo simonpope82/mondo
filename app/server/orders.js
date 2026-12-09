@@ -1,10 +1,10 @@
-// Kopp order intake: Shopify orders/create webhook + bearer-token mock checkout.
+// Kleen order intake: Shopify orders/create webhook + bearer-token mock checkout.
 // Idempotent on source + order id. A successful booking sets status to Pakkes.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { TEMPLATES } = require('./templates');
-const { createShippingAdapter, MAILBOX_NAME } = require('./shipping');
+const { createShippingAdapter, MAILBOX_NAME, kleenEnv } = require('./shipping');
 
 const MARKER = 'kopp:ordre';
 const COLS = ['ordrenummer', 'dato', 'kunde navn', 'e-post', 'telefon', 'adresse', 'postnummer', 'sted', 'produkter', 'sum', 'status', 'fraktmetode', 'sporingsnummer', 'sporingslenke', 'fraktetikett'];
@@ -162,24 +162,49 @@ function setup(db, deps) {
     return getBoard(board.id);
   }
 
+  // A database created while the shop was called Kopp is renamed in place. A second workspace is not created.
+  function kleenWorkspace() {
+    const kleen = db.prepare("select id from workspaces where name=?").get('Kleen');
+    const kopp = db.prepare("select id from workspaces where name=?").get('Kopp');
+    if (kopp && !kleen) {
+      db.prepare('update workspaces set name=? where id=?').run('Kleen', kopp.id);
+      return { id: kopp.id };
+    }
+    return kleen || (kopp ? { id: kopp.id } : null);
+  }
+
+  function applyKleenNames(board) {
+    if (!board) return board;
+    const name = board.name === 'Kopp' ? 'Kleen' : String(board.name || '').replace(/^Kopp(?=\s*[–-])/, 'Kleen');
+    const description = String(board.description || '').replaceAll('nettbutikken Kopp', 'nettbutikken Kleen');
+    if (name === board.name && description === (board.description || '')) return board;
+    db.prepare('update boards set name=?, description=? where id=?').run(name, description, board.id);
+    return getBoard(board.id);
+  }
+
+  function ready(board) {
+    return applyKleenNames(ensureColumns(board));
+  }
+
   function ensureBoard() {
+    kleenWorkspace();
     const meta = db.prepare("select value from meta where key='kopp_ordre_board'").get();
     if (meta) {
       const b = getBoard(meta.value);
-      if (b) return ensureColumns(b);
+      if (b) return ready(b);
     }
     const rows = db.prepare('select id, description, columns from boards').all();
     const found = rows.find((r) => (r.description || '').includes(MARKER) || String(r.columns || '').includes('"kopp":"ordre"'));
     if (found) {
       db.prepare("insert into meta(key, value) values('kopp_ordre_board', ?) on conflict(key) do update set value=excluded.value").run(found.id);
-      return ensureColumns(getBoard(found.id));
+      return ready(getBoard(found.id));
     }
-    let ws = db.prepare("select id from workspaces where name=?").get('Kopp');
+    let ws = kleenWorkspace();
     if (!ws) {
       let id = 'w_kopp';
       if (db.prepare('select 1 from workspaces where id=?').get(id)) id = 'w_kopp_' + crypto.randomBytes(3).toString('hex');
       const pos = (db.prepare('select max(pos) m from workspaces').get().m || 0) + 1;
-      db.prepare('insert into workspaces(id, name, color, pos, created) values(?,?,?,?,?)').run(id, 'Kopp', '#7f5347', pos, now());
+      db.prepare('insert into workspaces(id, name, color, pos, created) values(?,?,?,?,?)').run(id, 'Kleen', '#7f5347', pos, now());
       ws = { id };
     }
     const created = createBoard({ workspace_id: ws.id, template: 'kopp_ordre', name: 'Ordre', icon: '📦' });
@@ -340,7 +365,7 @@ function setup(db, deps) {
   }
 
   function bearerOk(req) {
-    const token = process.env.KOPP_ORDER_TOKEN;
+    const token = kleenEnv(process.env, 'ORDER_TOKEN');
     if (!token) return { ok: false, reason: 'missing' };
     const h = String(req.headers.authorization || '');
     const m = h.match(/^Bearer\s+(.+)$/i);
@@ -372,7 +397,7 @@ function setup(db, deps) {
       try {
         const auth = bearerOk(req);
         if (!auth.ok) {
-          return res.status(401).json({ error: auth.reason === 'missing' ? 'KOPP_ORDER_TOKEN is not set' : 'unauthorized' });
+          return res.status(401).json({ error: auth.reason === 'missing' ? 'KLEEN_ORDER_TOKEN is not set' : 'unauthorized' });
         }
         const order = normalizeGenericOrder(req.body);
         const result = await ingest(order);
